@@ -1,7 +1,8 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
-import { copyFileSync, createReadStream, existsSync, mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -58,11 +59,19 @@ function publishStandaloneBuild(root: string): Plugin {
   return {
     name: 'publish-standalone-build',
     apply: 'build',
-    closeBundle() {
+    writeBundle() {
       const dist = resolve(root, 'dist');
-      copyFileSync(resolve(dist, 'index.html'), resolve(root, 'index.html'));
       mkdirSync(resolve(root, 'build'), { recursive: true });
       copyFileSync(resolve(dist, 'build', 'app.js'), resolve(root, 'build', 'app.js'));
+
+      // Keep filenames stable for offline use, but give browsers and the CDN a new URL
+      // whenever the bundle or any of the decoded scripts changes.
+      const html = readFileSync(resolve(dist, 'index.html'), 'utf8');
+      const versioned = html.replace(/src="((?:\.\/)?(?:assets|build)\/[^"?#]+\.js)"/g, (_, src: string) => {
+        const hash = createHash('sha256').update(readFileSync(resolve(root, src))).digest('hex');
+        return `src="${src}?v=${hash.slice(0, 16)}"`;
+      });
+      writeFileSync(resolve(root, 'index.html'), versioned);
     },
   };
 }
