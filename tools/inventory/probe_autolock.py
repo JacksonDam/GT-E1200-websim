@@ -1,0 +1,27 @@
+"""Check the no_autolock helper, the backlight timeline and whether the timer/stopwatch count."""
+from common import walk
+with walk('probe_autolock') as w:
+    w.k('lsk', '9', '4', '3', wait=900); w.shot('autolock_list')
+    w.k('end', wait=900)
+    w.no_autolock()
+    w.k('lsk', '9', '4', '3', wait=900); w.shot('autolock_now')
+    w.k('end', wait=900)
+    for t in (5, 10, 15, 20, 30, 60):
+        w.sleep(5000 if t <= 20 else (10000 if t == 30 else 30000))
+        print(t, w.cmd('status'))
+    w.k('ok', wait=900); w.shot('after_60s_ok')
+    w.k('end', wait=900)
+    w.k('lsk', '7', '4', wait=900)
+    w.k('lsk', wait=300); w.shot('sw_start')
+    w.sleep(1000); w.shot('sw_1s')
+    w.sleep(1000); w.shot('sw_2s')
+    w.sleep(3000); w.shot('sw_5s')
+    w.k('end', wait=900)
+    w.k('lsk', '7', '3', wait=900); w.k('lsk', wait=900)
+    w.typ('000010', settle=300)
+    w.k('lsk', wait=500); w.shot('timer_0s5')
+    w.sleep(2000); w.shot('timer_2s5')
+    w.sleep(3000); w.shot('timer_5s5')
+    w.sleep(6000); w.shot('timer_11s5')
+    w.sleep(3000); w.shot('timer_14s5')
+    print(w.sheet())

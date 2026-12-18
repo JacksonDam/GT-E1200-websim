@@ -1,0 +1,18 @@
+# the toolchain; index.html and build/app.js are the shipped app and ARE committed, so a clone
+# opens from disk with no npm install
+node_modules/
+/dist/
+*.tsbuildinfo
+
+# web captures, diff sheets, frame dumps: regenerate with tools/flows/flow.py
+/shots/
+
+# scratch (RAM snapshot, inventory walks, experiments)
+/scratch/
+
+# the firmware is never copied here; tools read it from e1200-hle/fw
+/fw/
+
+.DS_Store
+__pycache__/
+*.pyc

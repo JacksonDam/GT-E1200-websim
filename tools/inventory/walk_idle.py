@@ -1,0 +1,40 @@
+"""Idle screen keys: the navigation-key shortcuts, OK, Call, soft keys, long presses."""
+import os
+from common import walk
+with walk('idle') as w:
+    w.shot('idle')
+    for key in ('up', 'down', 'left', 'right', 'ok', 'call', 'rsk'):
+        w.k(key, wait=1200); w.shot('idle_' + key)
+        w.k('end', wait=1000); w.shot('back_after_' + key)
+    # long presses
+    w.k('star', hold=2500, wait=1200); w.shot('long_star')
+    w.k('lsk', wait=800); w.shot('locked_lsk')
+    w.k('star', wait=800); w.shot('locked_star')
+    w.k('star', hold=2500, wait=1200); w.shot('long_star_again')
+    w.k('hash', hold=2500, wait=1500); w.shot('long_hash')
+    w.sleep(3000); w.shot('long_hash_later')
+    w.k('hash', hold=2500, wait=1500); w.shot('long_hash_again')
+    w.sleep(3000); w.shot('long_hash_again_later')
+    w.k('down', hold=2500, wait=1500); w.shot('long_down')
+    w.k('end', wait=1000)
+    w.k('1', hold=2500, wait=1500); w.shot('long_1')
+    w.k('end', wait=1000); w.shot('after_long1_end')
+    w.k('2', hold=2500, wait=1500); w.shot('long_2')
+    w.k('end', wait=1000)
+    w.k('0', hold=2500, wait=1500); w.shot('long_0')
+    w.k('end', wait=1000)
+    w.k('ok', hold=2500, wait=1500); w.shot('long_ok')
+    w.k('end', wait=1000)
+    w.k('up', hold=2500, wait=1500); w.shot('long_up')
+    w.k('end', wait=1000)
+    w.k('lsk', hold=2500, wait=1500); w.shot('long_lsk')
+    w.k('end', wait=1000)
+    w.k('rsk', hold=2500, wait=1500); w.shot('long_rsk')
+    w.k('end', wait=1000)
+    w.k('call', hold=2500, wait=1500); w.shot('long_call')
+    w.k('end', wait=1000)
+    # backlight timeout
+    w.sleep(60000); w.shot('after_60s_raw')
+    w.cmd('shot %s 1' % os.path.join(w.dir, 'after_60s_lit.png'))
+    print(w.cmd('status'))
+    print(w.sheet())

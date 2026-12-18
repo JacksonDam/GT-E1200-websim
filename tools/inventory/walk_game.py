@@ -1,0 +1,28 @@
+"""Game: Super Jewel Quest from its splash through its menus into play."""
+from common import walk
+with walk('game') as w:
+    w.k('lsk', '4', wait=600); w.shot('splash_0s6')
+    w.sleep(1500); w.shot('splash_2s')
+    w.sleep(3000); w.shot('splash_5s')
+    w.sleep(5000); w.shot('splash_10s')
+    w.k('ok', wait=1500); w.shot('ok1')
+    w.k('ok', wait=1500); w.shot('ok2')
+    for i in range(1, 8):
+        w.k('down', wait=500); w.shot('menu_d%d' % i)
+    w.k('lsk', wait=1500); w.shot('lsk')
+    w.k('rsk', wait=1500); w.shot('rsk')
+    w.k('ok', wait=2000); w.shot('ok3')
+    w.k('ok', wait=2000); w.shot('ok4')
+    w.sleep(3000); w.shot('ok4_3s')
+    w.k('5', wait=800); w.shot('k5')
+    w.k('6', wait=800); w.shot('k6')
+    w.k('right', wait=800); w.shot('right')
+    w.k('ok', wait=800); w.shot('ok5')
+    w.k('down', wait=800); w.shot('down')
+    w.k('ok', wait=1500); w.shot('ok6')
+    w.sleep(5000); w.shot('5s')
+    w.k('rsk', wait=1500); w.shot('rsk2')
+    w.k('lsk', wait=1500); w.shot('lsk2')
+    w.k('end', wait=1500); w.shot('end')
+    w.k('end', wait=1500); w.shot('end2')
+    print(w.sheet())
