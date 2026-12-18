@@ -577,3 +577,17 @@ FLOWS = {
     'calls-theme-skyline': {'steps': themed(1)},
     'calls-theme-emerald': {'steps': themed(2)},
 }
+
+# Enter number in a call: the cursor moves in the digits (left, right, a digit put in, Clear)
+def _cursor():
+    s = Seq()
+    in_call(s)
+    for d in '5550011':
+        s.key(d, 60).sleep(90)
+    s.shot('typed')
+    for name, key in (('l1', 'left'), ('l2', 'left'), ('ins', '9'), ('r1', 'right'), ('clr', 'rsk')):
+        s.key(key, 60).sleep(40).shot(name)
+    return s.steps()
+
+
+FLOWS['calls-number-cursor'] = {'steps': _cursor()}

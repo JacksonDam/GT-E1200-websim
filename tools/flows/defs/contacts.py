@@ -290,6 +290,189 @@ FLOWS.update({
     # Create contact with the default "Save new contacts to" (Phone): the phone form (Name, Mobile,
     # Telephone, Share contact), the title's marquee, typing, the fields' Options, Add details,
     # and Save
+    # the number field's cursor: moved left past the start and right past the end, Clear at the
+    # start, at the end again when the field is focused again, in a long number (the view scrolls)
+    'contacts-number-cursor': flow('''
+        key 2
+        sleep 900
+        key down
+        sleep 400
+    ''' + digits('5550011') + '''
+        key left 60
+        sleep 40
+        shot l1
+        key left 60
+        sleep 40
+        shot l2
+        key left 60
+        sleep 40
+        shot l3
+        key left 60
+        sleep 40
+        shot l4
+        key left 60
+        sleep 40
+        shot l5
+        key left 60
+        sleep 40
+        shot l6
+        key left 60
+        sleep 40
+        shot l7
+        key left 60
+        sleep 40
+        shot l8
+        key left 60
+        sleep 40
+        shot l9
+        key rsk 60
+        sleep 40
+        shot clear-at-start
+        key right 60
+        sleep 40
+        shot r1
+        key right 60
+        sleep 40
+        shot r2
+        key right 60
+        sleep 40
+        shot r3
+        key right 60
+        sleep 40
+        shot r4
+        key right 60
+        sleep 40
+        shot r5
+        key right 60
+        sleep 40
+        shot r6
+        key right 60
+        sleep 40
+        shot r7
+        key right 60
+        sleep 40
+        shot r8
+        key right 60
+        sleep 40
+        shot r9
+        key left 60
+        sleep 40
+        key left 60
+        sleep 40
+        key up 60
+        sleep 400
+        key down 60
+        sleep 40
+        shot back
+        key 9 60
+        sleep 40
+        shot back-insert
+    ''' + digits('12345678901234567890') + '''
+        key left 60
+        sleep 40
+        shot long-l1
+        key left 60
+        sleep 40
+        shot long-l2
+        key left 60
+        sleep 40
+        shot long-l3
+        key left 60
+        sleep 40
+        shot long-l4
+        key left 60
+        sleep 40
+        shot long-l5
+        key left 60
+        sleep 40
+        shot long-l6
+        key 0 60
+        sleep 40
+        shot long-insert
+        key rsk 60
+        sleep 40
+        shot long-clear
+        key left 60
+        sleep 40
+        key left 60
+        sleep 40
+        key left 60
+        sleep 40
+        key left 60
+        sleep 40
+        key left 60
+        sleep 40
+        key left 60
+        sleep 40
+        shot long-l12
+        key left 60
+        sleep 40
+        shot long-l13
+        key left 60
+        sleep 40
+        shot long-l14
+        key left 60
+        sleep 40
+        shot long-l15
+        key left 60
+        sleep 40
+        shot long-l16
+        key left 60
+        sleep 40
+        key left 60
+        sleep 40
+        key left 60
+        sleep 40
+        key left 60
+        sleep 40
+        shot long-l20
+        key left 60
+        sleep 40
+        key left 60
+        sleep 40
+        key left 60
+        sleep 40
+        key left 60
+        sleep 40
+        key left 60
+        sleep 40
+        shot long-l25
+        key left 60
+        sleep 40
+        key left 60
+        sleep 40
+        key left 60
+        sleep 40
+        key left 60
+        sleep 40
+        key left 60
+        sleep 40
+        shot long-l30
+        key right 60
+        sleep 40
+        shot long-r1
+        key right 60
+        sleep 40
+        shot long-r2
+        key right 60
+        sleep 40
+        shot long-r3
+        key right 60
+        sleep 40
+        key right 60
+        sleep 40
+        key right 60
+        sleep 40
+        key right 60
+        sleep 40
+        key right 60
+        sleep 40
+        shot long-r8
+        key 7 60
+        sleep 40
+        shot long-mid-insert
+    ''', pre=MENU),
+
     'contacts-create': flow('''
         frames all open
         key 2

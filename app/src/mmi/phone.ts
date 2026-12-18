@@ -30,9 +30,10 @@ export interface Screen {
   enter?(): void;
   leave?(): void;
   /** key tones (sound/index.ts keyTone): digits here are dialled, so they sound as DTMF (else the
-   *  1046 Hz beep); `toneLag` ms of the screen's own key work before the MMI asks for the tone */
+   *  1046 Hz beep); `toneLag` ms of the screen's own key work before the MMI asks for the tone
+   *  (more or less than sound/index.ts KEY_REQ), for every key or for each */
   dtmf?: boolean;
-  toneLag?: number;
+  toneLag?: number | ((k: Key) => number);
   /** on top again: the screen above it closed (marquees and cursors restart) */
   resume?(): void;
   /** while true, going home stops at this screen (a call in progress: End in an app opened from
@@ -206,15 +207,25 @@ class Phone {
   /** keys reach the light first (a key wakes a sleeping screen), then the top screen */
   keyHandler: ((k: Key, how: 'down' | 'up' | 'long') => boolean) | null = null;
 
+  /** keys pressed while another was held: the firmware's keypad driver takes one key at a time,
+   *  and one pressed while another is down is not seen at all, its release included, even if it
+   *  outlasts the other (refs/hle/sound-keys-slot rolled: 1, 2, 3, 4 rolled type "13") */
+  private unseen = new Set<Key>();
+
   key(k: Key, down: boolean) {
     if (down) {
-      if (this.held.has(k)) return;
+      if (this.held.has(k) || this.unseen.has(k)) return;
+      if (this.held.size) {
+        this.unseen.add(k);
+        return;
+      }
       this.held.set(k, after(LONG_MS, () => {
         this.held.set(k, 0);
         this.dispatch(k, 'long');
       }));
       this.dispatch(k, 'down');
     } else {
+      if (this.unseen.delete(k)) return;
       if (!this.held.has(k)) return;
       cancel(this.held.get(k));
       this.held.delete(k);

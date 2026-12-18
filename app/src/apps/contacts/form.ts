@@ -13,6 +13,7 @@ import type { NumberType } from '../../model/stores';
 import { CARD } from './view';
 import { IMG, numberIcon } from './list';
 import { typeName } from './view';
+import { NumberCursor, cursorX, invertColumn, numberView } from '../../mmi/screens/numentry';
 
 /**
  * The contact form (Create contact, Edit, Own numbers' Edit; contacts-create, contacts-sim): the
@@ -115,30 +116,44 @@ export class NumberField implements FormField {
     }
     g.fill(17, top + 20, 106, 16, T.entry);
     // a number too long for the box shows its end, the cursor at x 111 (contacts-sim/
-    // 06-number-full: 22 digits, the cursor at 111, the box clipping at 17)
-    const w = width(Font.F16B, this.number), x = Math.min(20, CURSOR_MAX - w);
+    // 06-number-full: 22 digits, the cursor at 111, the box clipping at 17); with the cursor
+    // moved back into it, the digit before the cursor stays in view (mmi/screens/numentry.ts)
+    const at = this.cur.at(this.number);
+    const v = numberView(Font.F16B, this.number, at, 20, CURSOR_MAX, 103);
     const c = [g.cx0, g.cy0, g.cx1, g.cy1];
     g.clip(20, top + 20, 103, 16);
-    text(g, Font.F16B, this.number, x, top + 20, TEXT.color);
+    text(g, Font.F16B, v.text, v.tx, top + 20, TEXT.color);
     [g.cx0, g.cy0, g.cx1, g.cy1] = c;
-    if (this.form.ed.cursorOn) g.vline(x + w, top + 20, 16, TEXT.cursor);
+    if (this.form.ed.cursorOn) invertColumn(g, cursorX(Font.F16B, this.number, at, v.x), top + 20, 16, T.entry, TEXT.cursor);
   }
 
+  /** the cursor (mmi/screens/numentry.ts), at the end whenever the field is focused again */
+  cur = new NumberCursor();
+
+  blur() {
+    this.cur.reset();
+  }
+
+  /** a number entry (mmi/screens/numentry.ts) */
   key(k: Key, how: 'down' | 'up' | 'long'): boolean {
-    if (how !== 'down') return k.length === 1 || k === 'star' || k === 'hash';
+    if (how !== 'down') return k.length === 1 || k === 'star' || k === 'hash' || k === 'left' || k === 'right';
     const ch = k === 'star' ? '*' : k === 'hash' ? '#' : k.length === 1 ? k : '';
     if (ch) {
-      if (this.number.length < this.max) this.number += ch;
+      this.number = this.cur.insert(this.number, ch, this.max);
+      this.changed();
+      return true;
+    }
+    if (this.cur.move(this.number, k)) {
       this.changed();
       return true;
     }
     if (k === 'rsk' && this.number) {
-      this.number = this.number.slice(0, -1);
-      this.changed();
-      repeat(k, () => {
-        this.number = this.number.slice(0, -1);
+      const del = () => {
+        this.number = this.cur.del(this.number);
         this.changed();
-      });
+      };
+      del();
+      repeat(k, del);
       return true;
     }
     return false;

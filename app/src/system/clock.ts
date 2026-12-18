@@ -105,6 +105,15 @@ export function onWallSet(fn: () => void) {
 
 // ---- live play: real time drives the phone's time
 
+let live: { perf: number; phone: number } | null = null;
+
+/** The phone's time that matches the browser's clock right now (live): time() runs in steps of
+ *  the loop below and stands at each timer's own time while it runs; sound output needs where
+ *  the phone really is (sound/index.ts flushLive). */
+export function liveNow(): number {
+  return live ? live.phone + (performance.now() - live.perf) : now;
+}
+
 export function startLive() {
   if (FLOW) return;
   let last = performance.now();
@@ -112,6 +121,7 @@ export function startLive() {
     const t = performance.now();
     const dt = Math.min(1000, t - last);   // a backgrounded tab must not replay minutes of timers
     last = t;
+    live = { perf: t, phone: now + dt };
     advance(dt);
   };
   setInterval(tick, 10);

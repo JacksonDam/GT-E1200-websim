@@ -22,6 +22,7 @@ import { sound } from '../../sound';
 import { entry } from '../entry';
 import { shownAs } from '../caller';
 import { settings, type Reject } from './store';
+import { NumberCursor, cursorX, invertColumn } from '../../mmi/screens/numentry';
 
 /**
  * Settings > Applications > Call > All calls > Auto reject (wave 3B; refs/hle/cross-reject-*):
@@ -160,21 +161,32 @@ class NumberEntry implements FormField {
       return;
     }
     g.fill(10, y, rowW - 2 - 10, 16, T.entry);
-    const w = text(g, Font.F16B, this.number, 13, y, TEXT.color);
-    if (this.form.blink.on) g.vline(13 + w, y, 16, TEXT.cursor);
+    text(g, Font.F16B, this.number, 13, y, TEXT.color);
+    if (this.form.blink.on) invertColumn(g, cursorX(Font.F16B, this.number, this.cur.at(this.number), 13), y, 16, T.entry, TEXT.cursor);
+  }
+
+  /** the cursor (mmi/screens/numentry.ts: refs/hle/cross-reject-cursor) */
+  cur = new NumberCursor();
+
+  blur() {
+    this.cur.reset();
   }
 
   key(k: Key, how: 'down' | 'up' | 'long'): boolean {
-    if (how !== 'down') return k.length === 1 || k === 'star' || k === 'hash';
+    if (how !== 'down') return k.length === 1 || k === 'star' || k === 'hash' || k === 'left' || k === 'right';
     const ch = k === 'star' ? '*' : k === 'hash' ? '#' : k.length === 1 ? k : '';
     if (ch) {
-      if (this.number.length < 20) this.number += ch;
+      this.number = this.cur.insert(this.number, ch, 20);
+      this.form.changed();
+      return true;
+    }
+    if (this.cur.move(this.number, k)) {
       this.form.changed();
       return true;
     }
     if (k === 'rsk' && this.number) {
       const del = () => {
-        this.number = this.number.slice(0, -1);
+        this.number = this.cur.del(this.number);
         this.form.changed();
       };
       del();

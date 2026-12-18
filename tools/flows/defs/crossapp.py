@@ -409,3 +409,14 @@ FLOWS.update({
                               + '        call 5550098\n' + w(2000) + '        hangup\n' + w(4000) + FS + s('after')
                               + k('rsk', gap=800) + s('back') + k('end', gap=800) + s('idle')),
 })
+
+# a number typed, the cursor moved two digits left, a digit put in there, the cursor moved
+# right, Clear: each a shot 100 ms after the key (mmi/screens/numentry.ts)
+CURSOR = ''.join('        key %s 60\n        sleep 90\n' % d for d in '5550011') + '        shot typed\n' + ''.join(
+    '        key %s 60\n        sleep 40\n        shot %s\n' % (k, n)
+    for n, k in (('l1', 'left'), ('l2', 'left'), ('ins', '9'), ('r1', 'right'), ('clr', 'rsk')))
+
+FLOWS.update({
+    # Create reject number's Number: the cursor moves in it (refs/hle/cross-reject-cursor)
+    'cross-reject-cursor': flow(AUTOREJECT + k('lsk', gap=600) + k('2', gap=1000) + CURSOR),
+})

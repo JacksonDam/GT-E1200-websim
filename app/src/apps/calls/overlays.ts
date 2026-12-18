@@ -14,6 +14,7 @@ import { entry } from '../entry';
 import type { CallScreen } from './calls';
 import { endCall } from './calls';
 import { machineOn, TICK } from '../../model/time';
+import { NumberCursor, cursorX, invertColumn } from '../../mmi/screens/numentry';
 
 /** the frame of a screen the key at t opens: the kernel tick n after the key's, d ms into it
  *  (the keypad is read on the kernel's ticks: the volume pyramid on the ring screen 13 ticks,
@@ -152,8 +153,11 @@ export class NumberBox implements Screen {
 
   private add(k: Key) {
     const ch = k === 'star' ? '*' : k === 'hash' ? '#' : k;
-    if (this.digits.length < 40) this.digits += ch;
+    this.digits = this.cur.insert(this.digits, ch, 40);
   }
+
+  /** the cursor (mmi/screens/numentry.ts: refs/hle/calls-number-cursor) */
+  cur = new NumberCursor();
 
   enter() {
     this.restart(this.lag.enter);
@@ -206,8 +210,8 @@ export class NumberBox implements Screen {
     g.hline(0, 93, W, C.popupLine);
     g.fill(0, 94, W, 18, T.optHi);
     g.fill(2, 94, 124, 16, T.field);
-    const w = text(g, Font.F16, this.digits, 5, 94, T.stars);
-    if (this.cursor) g.fill(5 + w, 94, 1, 16, T.cursor);
+    text(g, Font.F16, this.digits, 5, 94, T.stars);
+    if (this.cursor) invertColumn(g, cursorX(Font.F16, this.digits, this.cur.at(this.digits), 5), 94, 16, T.field, T.cursor);
     const empty = !this.digits;
     if (this.kind === 'dtmf') {
       // Send DTMF's soft keys are the menus' (refs/hle/calls-number 13-dtmf): Search / Exit,
@@ -230,7 +234,7 @@ export class NumberBox implements Screen {
    *  `repeat`, as the dialler's) */
   private remove() {
     if (!this.digits) return;
-    this.digits = this.digits.slice(0, -1);
+    this.digits = this.cur.del(this.digits);
     this.restart(this.lag.update);
     phone.invalidate();
   }
@@ -239,6 +243,8 @@ export class NumberBox implements Screen {
     if (how !== 'down') return;
     if (k.length === 1 || k === 'star' || k === 'hash') {
       this.add(k);
+    } else if (this.digits && this.cur.move(this.digits, k)) {
+      // left and right move the cursor (calls-number-cursor)
     } else if (this.kind === 'ring' && (k === 'lsk' || (k === 'rsk' && !this.digits))) {
       // Back: the ring screen again, its arc from the start (cross-ring-digits opts: 28.4 ms);
       // Reject with nothing typed: NOT ESTABLISHED (taken as the ring screen's Reject)
@@ -261,6 +267,7 @@ export class NumberBox implements Screen {
       // (wave 3B, refs/hle/cross-incall search, chosen)
       entry.searchContact?.((n) => {
         this.digits = n.slice(0, 40);
+        this.cur.reset();
         while (phone.top !== this && phone.stack.includes(this)) phone.pop();
       });
       return;

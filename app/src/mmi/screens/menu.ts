@@ -27,6 +27,9 @@ export class MainMenu implements Screen {
   backLag = 3.9;
   /** opening 17.0 ms after the key, moving 14.9 ms */
   lag = { enter: 17.0, update: 14.9 };
+  /** a move asks for its key tone once it is drawn, 16 ms after the key; other keys at once
+   *  (E1200_TRACE_POST: MEL's request; refs/hle/sound-keys-slot menu) */
+  toneLag = (k: Key) => (k === 'up' || k === 'down' || k === 'left' || k === 'right' ? 15 : 0);
   focus = Cell.Messages;
 
   constructor(public open: (cell: Cell, digit: boolean) => void) {}

@@ -62,8 +62,10 @@ export class Idle implements Screen {
     const l = 44.2 + (idleHooks.lag?.() ?? 0);
     return { enter: l, update: l };
   }
-  /** digits typed here open the dialler: they sound as DTMF (refs/hle/sound-keys) */
+  /** digits typed here open the dialler: they sound as DTMF (refs/hle/sound-keys), asked for
+   *  4 ms after the key (E1200_TRACE_POST: MEL's request; the left soft key 2, End 1) */
   dtmf = true;
+  toneLag = (k: Key) => (k.length === 1 || k === 'star' || k === 'hash' ? 3 : k === 'lsk' ? 1 : 0);
   constructor(public onKey: (k: Key, how: 'down' | 'up' | 'long') => void) {}
 
   enter() {

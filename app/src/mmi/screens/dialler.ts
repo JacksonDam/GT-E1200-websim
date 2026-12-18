@@ -60,6 +60,8 @@ export class Dialler implements Screen {
     return { enter: 5.9, update: Math.min(7.8, 1.7 + 0.34 * this.digits.length), resume: 6.2 };
   }
   dtmf = true;
+  /** its keys ask for their tones with the key, End 1 ms later (E1200_TRACE_POST: MEL's request) */
+  toneLag = (k: Key) => (k === 'end' ? 0 : -1);
   digits: string;
   /** the cursor: characters before it */
   pos: number;

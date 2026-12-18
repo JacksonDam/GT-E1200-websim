@@ -17,6 +17,7 @@ import { drawText, TEXT, type TextBox } from '../../text/editor';
 import { sound } from '../../sound';
 import { ContactForm, NameField } from '../contacts/form';
 import { msgSettings, touched, type Channel } from './store';
+import { NumberCursor, cursorX, invertColumn } from '../../mmi/screens/numentry';
 
 /**
  * Broadcast messages' My channels and Language (Messages > Settings > Broadcast messages with
@@ -98,28 +99,39 @@ class CodeField implements FormField {
       return;
     }
     g.fill(10, y, rowW - 3 - 10 + 1, 16, T.entry);
-    const w = text(g, Font.F16B, this.code, 13, y, TEXT.color);
-    if (this.form.ed.cursorOn) g.vline(13 + w, y, 16, TEXT.cursor);
+    text(g, Font.F16B, this.code, 13, y, TEXT.color);
+    if (this.form.ed.cursorOn) invertColumn(g, cursorX(Font.F16B, this.code, this.cur.at(this.code), 13), y, 16, T.entry, TEXT.cursor);
+  }
+
+  /** the cursor (mmi/screens/numentry.ts: refs/hle/msg-bcast-cursor) */
+  cur = new NumberCursor();
+
+  blur() {
+    this.cur.reset();
   }
 
   key(k: Key, how: 'down' | 'up' | 'long'): boolean {
-    if (how !== 'down') return k.length === 1;
+    if (how !== 'down') return k.length === 1 || k === 'left' || k === 'right';
     if (k.length === 1 && k >= '0' && k <= '9') {
       // a digit past the third is not taken and does not restart the cursor's blink
       // (msg-bcast-edit/01-code-long: the cursor off as the untouched blink has it)
       if (this.code.length < CODE_MAX) {
-        this.code += k;
+        this.code = this.cur.insert(this.code, k);
         this.changed();
       }
       return true;
     }
-    if (k === 'rsk' && this.code) {
-      this.code = this.code.slice(0, -1);
+    if (this.cur.move(this.code, k)) {
       this.changed();
-      repeat(k, () => {
-        this.code = this.code.slice(0, -1);
+      return true;
+    }
+    if (k === 'rsk' && this.code) {
+      const del = () => {
+        this.code = this.cur.del(this.code);
         this.changed();
-      });
+      };
+      del();
+      repeat(k, del);
       return true;
     }
     return false;

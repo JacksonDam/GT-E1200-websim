@@ -81,6 +81,8 @@ class Op {
 class Voice {
   on = false;
   ending = false;
+  /** the audio path closed under it (closePath): rendered as ever, not heard */
+  muted = false;
   alg = 0;
   feedback = 0;
   vgain = 0;
@@ -136,6 +138,16 @@ export class Dsp {
     if (start) this.kick(nowNs);
   }
 
+  /** The audio path closed (the web's own, not e1200-hle's: sound/index.ts closePath): the FM
+   *  voices still on are no longer heard. They go on otherwise as e1200-hle's do (rendered,
+   *  keeping the frame clock running, ended by the next stream's first frame), so every later
+   *  sound comes out exactly as e1200-hle's; a frame that updates one makes it heard again. The
+   *  tone generator is the L1's and keeps its tones. */
+  closePath() {
+    for (const v of this.voices) if (v.on) v.muted = true;
+  }
+  private unheard = new Float32Array(FRAME);
+
   /** Something was written (a frame waiting, a tone, the network's tone): start the clock. */
   kick(nowNs: number) {
     if (this.ticking) return;
@@ -172,6 +184,7 @@ export class Dsp {
       }
       const u = updated.get(k);
       if (u) {
+        v.muted = false;
         for (let i = 0; i < 4; i++) {
           v.op[i].target = f32(u.gain[i] / 32768);
           v.op[i].pitch = u.pitch[i] & 0xffff;   // read unsigned, as e1200-hle does
@@ -242,7 +255,7 @@ export class Dsp {
     }
     for (const v of this.voices) {
       if (!v.on) continue;
-      this.renderVoice(v, mix);
+      this.renderVoice(v, v.muted ? this.unheard : mix);
       if (v.ending) v.on = false;
     }
     for (const t of this.tones) {

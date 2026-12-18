@@ -980,3 +980,58 @@ FLOWS.update({
         shot deleted-later
     '''),
 })
+
+# a number typed, the cursor moved two digits left, a digit put in there, the cursor moved
+# right, Clear: each a shot 100 ms after the key (mmi/screens/numentry.ts)
+CURSOR = ''.join('        key %s 60\n        sleep 90\n' % d for d in '5550011') + '        shot typed\n' + ''.join(
+    '        key %s 60\n        sleep 40\n        shot %s\n' % (k, n)
+    for n, k in (('l1', 'left'), ('l2', 'left'), ('ins', '9'), ('r1', 'right'), ('clr', 'rsk')))
+
+FLOWS.update({
+    # the cursor moving in a number: a channel's Code (three digits), the voice server's number
+    'msg-bcast-cursor': flow(BCAST_MY + '''
+        key ok
+        sleep 900
+        key lsk
+        sleep 700
+        key 4
+        sleep 900
+        key 1 60
+        sleep 140
+        key 2 60
+        sleep 140
+        shot code
+        key left 60
+        sleep 40
+        shot l1
+        key 5 60
+        sleep 40
+        shot ins
+        key left 60
+        sleep 40
+        shot l2
+        key left 60
+        sleep 40
+        shot l3
+        key right 60
+        sleep 40
+        shot r1
+        key rsk 60
+        sleep 40
+        shot clr
+        key right 60
+        sleep 40
+        shot r2
+        key right 60
+        sleep 40
+        shot r3
+'''),
+    'msg-voiceserver-cursor': flow(VS_LIST + '''
+        key lsk
+        sleep 600
+        key 1
+        sleep 900
+        key down
+        sleep 800
+''' + CURSOR),
+})

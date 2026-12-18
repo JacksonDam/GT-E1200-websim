@@ -1,4 +1,4 @@
-import { at, cancel, time, onSettle } from '../system/clock';
+import { at, cancel, time, liveNow, onSettle } from '../system/clock';
 import { FLOW } from '../system/qp';
 import { Dsp, RATE, FRAME, FRAME_NS, type Waiting } from './dsp';
 import { frames, soundIds, soundInfo, type Frame } from './streams';
@@ -127,7 +127,10 @@ dsp.mcu = (atNs: number): Waiting => {
     const f = p.frames[p.i++];
     if (p.i === p.frames.length) {
       if (p.loop) p.gap = LOOP_GAP_TICKS[p.id] ?? LOOP_GAP_DEFAULT;
-      else p.done = true;
+      else {
+        p.done = true;
+        closePath(p, atNs);
+      }
     }
     return f;
   }
@@ -137,6 +140,23 @@ dsp.mcu = (atNs: number): Waiting => {
   }
   return null;
 };
+
+/**
+ * A sound that ends on its own: its player stops, MEL asks for the audio path to be closed and
+ * HAU has closed it 40.2 to 48.6 ms after the stream's last frame (E1200_TRACE_POST: MEL's
+ * 0x3610, HAU's 0x3519; E1200_DSP_DUMP: the frames; the game's hammer). The FM voices the last
+ * frame left on are not heard from then. e1200-hle does not model the path: its DSP stand-in goes
+ * on sounding them at their last gains for ever (a quiet hum after the game's sounds, Calm tone,
+ * Chiming tone, Message tones 2 and 3), and its recordings keep that hum (refs/hle/game-sound-*,
+ * sound-melodies calm-tone): there, and only there, the web's samples are silent where its are
+ * not (Dsp.closePath keeps everything else as it was).
+ */
+const PATH_CLOSE_NS = 7 * FRAME_NS;
+function closePath(p: Player, lastNs: number) {
+  at((lastNs + PATH_CLOSE_NS) / 1e6, () => {
+    if (player === p || player === null) dsp.closePath();
+  });
+}
 
 /** the mute frame first if the stream has a next frame, then the empty ones */
 function startStop(p: Player) {
@@ -154,16 +174,16 @@ function endPlayer() {
 
 // ---------------------------------------------------------------- the tone generator
 
-let lastToneOff = -1e9;     // frame number of the last key tone's end
+let lastToneOff = -1e9;     // frame number of the last tone's end (key tones and the charger's)
 let tones: Array<[number, number]> = [];
 /** a key's tone waits until the key has been handled: a popup that sounds takes its place
  *  (refs: the no-SIM popup's sound and no key tone; Saved's and no tone for its Save) */
-let pendingKey: { ns: number; pairs: Array<[number, number]> } | null = null;
+let pendingKey: { t: number; pairs: Array<[number, number]> } | null = null;
 onSettle(() => {
   if (!pendingKey) return;
   const k = pendingKey;
   pendingKey = null;
-  toneAt(k.ns, k.pairs, KEY_FRAMES);
+  keyRequest(k.t, k.pairs);
 });
 
 /** the start of whatever the MMI asks of the audio path at `ms` (+ `lag`): the L1's first block
@@ -183,17 +203,107 @@ function writeTones(pairs: Array<[number, number]>) {
   dsp.setTones(nowNs(), pairs);
 }
 
-/** A tone the L1 starts on a block-end frame at or after `earliestNs` and holds `frames` frames
- *  (then to the next block end). */
-function toneAt(earliestNs: number, pairs: Array<[number, number]>, frames: number) {
-  const on = blockAt(Math.max(frameAfter(earliestNs), lastToneOff + TONE_GAP_FRAMES));
-  const off = blockAt(on + frames);
-  lastKey = { on: frameNs(on) / 1e6, before: lastToneOff, timers: [0, 0] };
-  lastToneOff = off;
-  lastKey.timers = [at(frameNs(on) / 1e6, () => writeTones(pairs)), at(frameNs(off) / 1e6, () => writeTones([]))];
+/**
+ * Key tones as MEL (task 6, the firmware's sound requests) takes them, traced on e1200-hle
+ * (E1200_TRACE_POST: MEL's 0x0608 requests and 0x0633 timers, HAU's 0x352B steps; refs/hle/
+ * sound-keys-fast, sound-keys-slot, sound-keys-sweep). Everything runs on TDMA frames:
+ *
+ * - Idle, a request opens the audio path: HAU's first step comes on the first block-end frame
+ *   that starts at least KEY_D ms after the request, MEL's start timer 26 frames after that, and
+ *   the L1 writes the tone on the next block end. The MMI asks KEY_REQ ms after the key, plus
+ *   the screen's own work first (Screen.toneLag: 3 more for a dial key on the idle screen, 1
+ *   less in the dialler, 8 more in a list, 15 more in the main menu). The tone stops on the first block end 34 frames on (tones.ts);
+ *   MEL's own stop comes on the block end before that, its hold ends 13 frames later and the path
+ *   is closed 13 frames after that.
+ * - A beep (the 1046 Hz key tone) asked for while MEL is busy, from a request until the path is
+ *   closed, is dropped: the MMI does not send it (fast moves in a list sound the first and the
+ *   last only).
+ * - A DTMF request while it is busy waits in MEL's one slot, and a later one overwrites it (eight
+ *   digits 100 ms apart sound four). At the hold's end MEL takes it: its start timer 13 frames
+ *   later, its tone 26 frames after the last one stopped.
+ * - In the 13 frames before a start timer (HAU's second step, or MEL taking the slot) the MMI
+ *   sends no request at all: a DTMF key then gets no tone.
+ * - A DTMF request while the path closes waits for it, then opens it again as a request at the
+ *   moment it closed would.
+ */
+const KEY_D = 0.6;
+/** ms from a key to the MMI's request for its tone (End; the screens add their own work) */
+export const KEY_REQ = 1;
+interface KeyTone { on: number; off: number; timers: number[] }
+let mel: KeyTone | null = null;                 // the last key tone MEL started
+let slot: Array<[number, number]> | null = null;   // a DTMF request waiting for the hold's end
+let slotTimer = 0;
+/** the last request's undo (dropKeyTone), while its tone has not begun */
+let lastReq: { on: number; undo: () => void } | null = null;
+
+const msOf = (frame: number) => frameNs(frame) / 1e6;
+/** a frame's start, ms: when the kernel's timers due on it fire */
+const frameMs = (frame: number) => (frame * 120) / 26;
+/** the last block-end frame before n */
+function blockBefore(n: number): number {
+  let m = n - 1;
+  while (blockAt(m) !== m) m--;
+  return m;
 }
-/** the last key tone scheduled: when it begins, the timers, the gap rule's state before it */
-let lastKey: { on: number; before: number; timers: number[] } | null = null;
+/** a fresh request's tone frame: HAU's first step, MEL's start timer, the next block end */
+function freshOn(t: number): number {
+  return blockAt(blockAt(frameAfter(Math.round(t * 1e6))) + 27);
+}
+const melStart = (k: KeyTone) => blockBefore(k.on);
+const melStop = (k: KeyTone) => blockBefore(k.off);
+
+/** the tone on frame `on`, held KEY_FRAMES frames and then to the next block end */
+function startTone(on: number, pairs: Array<[number, number]>): KeyTone {
+  const off = blockAt(on + KEY_FRAMES);
+  lastToneOff = off;
+  const k: KeyTone = { on, off, timers: [at(msOf(on), () => writeTones(pairs)), at(msOf(off), () => writeTones([]))] };
+  mel = k;
+  return k;
+}
+
+function keyRequest(t: number, pairs: Array<[number, number]>) {
+  const before = { mel, slot, lastToneOff };
+  const c = mel;
+  const dtmf = pairs.length > 1;
+  if (c && t < frameMs(melStop(c) + 26)) {
+    if (!dtmf) return;
+    const s = melStart(c);
+    if (t >= frameMs(s - 13) && t < frameMs(s)) return;
+    const closing = t >= frameMs(melStop(c) + 13);
+    const hadSlot = slot !== null;
+    slot = pairs;
+    if (!hadSlot) {
+      const take = closing ? melStop(c) + 26 : melStop(c) + 13;
+      slotTimer = at(frameMs(take), () => {
+        const p = slot!;
+        slot = null;
+        slotTimer = 0;
+        startTone(closing ? freshOn(frameMs(take) + KEY_D) : blockAt(c.off + TONE_GAP_FRAMES), p);
+      });
+    }
+    const timer = slotTimer;
+    lastReq = {
+      on: closing ? Infinity : msOf(blockAt(c.off + TONE_GAP_FRAMES)),
+      undo: () => {
+        slot = before.slot;
+        if (!hadSlot) {
+          cancel(timer);
+          slotTimer = 0;
+        }
+      },
+    };
+    return;
+  }
+  const k = startTone(Math.max(freshOn(t + KEY_D), blockAt(lastToneOff + TONE_GAP_FRAMES)), pairs);
+  lastReq = {
+    on: msOf(k.on),
+    undo: () => {
+      for (const id of k.timers) cancel(id);
+      mel = before.mel;
+      lastToneOff = before.lastToneOff;
+    },
+  };
+}
 
 // ---------------------------------------------------------------- the network's tone
 
@@ -233,7 +343,15 @@ let ctx: AudioContext | null = null;
 let anchor: number | null = null;   // AudioContext seconds at phone time 0
 let pending: Array<[number, Int16Array]> = [];
 let scheduled = 0;                  // blocks handed to Web Audio (diagnostics)
-const LEAD = 0.08;                  // s of sound queued ahead of the phone's time (live)
+let lastNs = -1;                    // the last block handed over (phone ns)
+let lastEnd = 0;                    // ... and when it ends (AudioContext s)
+/** s of sound queued ahead of the phone's time (live): the loop's 10 ms steps and the page's own
+ *  work; one more step's worth each time a block in the middle of a sound comes too late */
+let lead = 0.03;
+const LEAD_MAX = 0.12;
+/** a sound after silence keeps the mapping unless it has drifted this far from where the phone
+ *  is now (a suspended context, a clock running at another rate, a stalled page) */
+const DRIFT = 0.015;
 
 dsp.sink = (atNs, out) => {
   if (rec) rec.blocks.push([atNs, out]);
@@ -245,11 +363,23 @@ function flushLive() {
   const blocks = pending;
   pending = [];
   // contiguous runs of blocks with sound in them, one buffer each
+  if (ctx.state !== 'running') return;   // suspended or interrupted: no sound, nothing queued late
   let run: Array<[number, Int16Array]> = [];
   const play = () => {
     if (!run.length || !ctx) return;
     const t0 = run[0][0] / 1e9;
-    if (anchor === null || anchor + t0 < ctx.currentTime + 0.01) anchor = ctx.currentTime + LEAD - t0;
+    const target = ctx.currentTime + lead - liveNow() / 1000;
+    const goesOn = run[0][0] === lastNs + FRAME_NS && anchor !== null;
+    if (anchor === null) anchor = target;
+    else if (anchor + t0 < ctx.currentTime + 0.005) {
+      // too late: a block in the middle of a sound means the lead is too short
+      if (goesOn) lead = Math.min(LEAD_MAX, lead + 0.01);
+      anchor = ctx.currentTime + lead - liveNow() / 1000;
+    } else if (!goesOn && Math.abs(anchor - target) > DRIFT) {
+      // a sound after silence: where the phone is now, not where an old mapping put it (never
+      // over the end of what is queued already)
+      anchor = Math.max(target, lastEnd - t0);
+    }
     const n = run.length * FRAME;
     let buf: AudioBuffer;
     try {
@@ -271,6 +401,8 @@ function flushLive() {
     src.connect(ctx.destination);
     src.start(anchor + t0);
     scheduled += run.length;
+    lastNs = run[run.length - 1][0];
+    lastEnd = anchor + lastNs / 1e9 + FRAME / RATE;
     run = [];
   };
   for (const b of blocks) {
@@ -404,7 +536,8 @@ export const sound = {
   },
 
   /** The key tone for a key the MMI took at `atMs` (default now): DTMF for digits where they are
-   *  dialled (`dtmf`), else the 1046 Hz beep; `lag` adds a screen's own key work to KEY_LAG. */
+   *  dialled (`dtmf`), else the 1046 Hz beep; `lag` adds a screen's own key work to KEY_REQ
+   *  (keyRequest above). */
   keyTone(key: string, opts: { dtmf?: boolean; lag?: number; at?: number } = {}) {
     const pr = sound.profile;
     if (pr.keypadTone !== 'beep' || !pr.volume.keypad) return;   // Silent (null): none, as seen
@@ -421,7 +554,7 @@ export const sound = {
     const pair = opts.dtmf ? DTMF[key] : undefined;
     const pairs: Array<[number, number]> = pair ? [[pair[0], amp], [pair[1], amp]] : [[BEEP_HZ, amp]];
     const t = opts.at ?? time();
-    pendingKey = { ns: Math.round((t + KEY_LAG + (opts.lag ?? 0)) * 1e6), pairs };
+    pendingKey = { t: t + KEY_REQ + (opts.lag ?? 0), pairs };
   },
 
   /** no tone for the key being handled (a screen that answers it with a sound of its own) */
@@ -434,10 +567,9 @@ export const sound = {
    *  (refs/hle/msg-voiceserver-ask delete: "Deleted" and no key tone) */
   dropKeyTone() {
     pendingKey = null;
-    if (!lastKey || lastKey.on <= time()) return;
-    for (const t of lastKey.timers) cancel(t);
-    lastToneOff = lastKey.before;
-    lastKey = null;
+    if (!lastReq || lastReq.on <= time()) return;
+    lastReq.undo();
+    lastReq = null;
   },
 
   /** the Volume screen's Keypad tone sample at a level: "1"'s DTMF pair */

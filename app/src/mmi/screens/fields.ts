@@ -8,6 +8,7 @@ import { FormScreen, type FormField } from './form';
 import { TextInput, drawBadge, badgeOf, repeat, type EditorHost } from './editor';
 import { caret, drawText, layout, TEXT, TextEditor, type Measure, type TextBox, writingLang } from '../../text/editor';
 import { T } from '../theme';
+import { NumberCursor, invertColumn } from './numentry';
 
 /**
  * The multi-field editor (Messages > Create message; text-fields), on the shared setting form
@@ -71,7 +72,11 @@ export class ToField implements FormField {
   blur() {
     if (this.number) this.numbers.push(this.number);
     this.number = '';
+    this.cur.reset();
   }
+
+  /** the cursor in the number being typed (mmi/screens/numentry.ts: refs/hle/msg-create-to-cursor) */
+  cur = new NumberCursor();
 
   paint(g: Gfx, top: number, on: boolean) {
     const ed = this.host.body.input.ed;
@@ -89,17 +94,24 @@ export class ToField implements FormField {
     // refs/hle/cross-incall/12-typed, "555" with the cursor at x 50, the ";" drawn over it)
     const semi = this.number ? width(Font.F16, ';') : 0;
     text(g, Font.F16, this.text, 29, top + 1, TEXT.color);
-    // the cursor inverts what is under it (the ";" there turns 0x20E4: cross-incall/12-typed)
-    const cx = 29 + w + gap - semi;
-    if (ed.cursorOn)
-      for (let y = top + 1; y < top + 17; y++) if (cx >= 0 && cx < W) g.px[y * W + cx] ^= T.cursor ^ T.field;
+    // the cursor inverts what is under it (the ";" there turns 0x20E4: cross-incall/12-typed);
+    // moved back into the number, after the digits before it, as at the end (msg-create-to-
+    // cursor: not a pixel to the left, as the number boxes' is)
+    const at = this.cur.at(this.number);
+    const cx = 29 + w + gap - semi - width(Font.F16, this.number.slice(at));
+    if (ed.cursorOn) invertColumn(g, cx, top + 1, 16, T.field, T.cursor);
   }
 
   key(k: Key, how: 'down' | 'up' | 'long'): boolean {
-    if (how !== 'down') return k.length === 1 || k === 'star' || k === 'hash';
+    if (how !== 'down') return k.length === 1 || k === 'star' || k === 'hash' || ((k === 'left' || k === 'right') && !!this.number);
     const ch = k === 'star' ? '*' : k === 'hash' ? '#' : k.length === 1 ? k : '';
     if (ch) {
-      if (this.number.length < NUMBER_MAX) this.number += ch;
+      this.number = this.cur.insert(this.number, ch, NUMBER_MAX);
+      this.changed();
+      return true;
+    }
+    // left and right within the number being typed (into the numbers before it: NOT ESTABLISHED)
+    if (this.number && this.cur.move(this.number, k)) {
       this.changed();
       return true;
     }
@@ -117,7 +129,11 @@ export class ToField implements FormField {
   }
 
   private clear() {
-    if (this.number) this.number = this.number.slice(0, -1);
+    if (this.number) {
+      // the digit before the cursor; none at the number's start (as contacts-number-cursor's)
+      if (!this.cur.at(this.number)) return;
+      this.number = this.cur.del(this.number);
+    }
     else if (this.numbers.length && this.labels.has(this.numbers[this.numbers.length - 1])) this.labels.delete(this.numbers.pop()!);
     else if (this.numbers.length) this.number = this.numbers.pop()!.slice(0, -1);
     else return;

@@ -1342,3 +1342,16 @@ FLOWS.update({
         record stop
     '''),
 })
+
+# a number typed, the cursor moved two digits left, a digit put in there, the cursor moved
+# right, Clear: each a shot 100 ms after the key (mmi/screens/numentry.ts)
+CURSOR = ''.join('        key %s 60\n        sleep 90\n' % d for d in '5550011') + '        shot typed\n' + ''.join(
+    '        key %s 60\n        sleep 40\n        shot %s\n' % (k, n)
+    for n, k in (('l1', 'left'), ('l2', 'left'), ('ins', '9'), ('r1', 'right'), ('clr', 'rsk')))
+
+FLOWS.update({
+    # the cursor moving in a number: Sending options' Service centre, Block number's row, the To field
+    'msg-set-sc-cursor': flow(SETTINGS + keys('1', 900) + keys('1', 900) + keys('down down down down down down', 600) + CURSOR),
+    'msg-set-block-cursor': flow(SETTINGS + keys('1', 900) + keys('2', 900) + keys('down', 700) + CURSOR),
+    'msg-create-to-cursor': flow(CREATE + CURSOR),
+})

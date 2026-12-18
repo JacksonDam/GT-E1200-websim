@@ -281,7 +281,8 @@ phone.keyHandler = (k, how) => {
     activity();
     // the key tone, for every key an awake, unlocked phone takes (none for a key that wakes the
     // panel, for keys while locked, or for the long presses so far: refs/hle/sound-keys)
-    sound.keyTone(k, { dtmf: !!phone.top?.dtmf, lag: phone.top?.toneLag });
+    const tl = phone.top?.toneLag;
+    sound.keyTone(k, { dtmf: !!phone.top?.dtmf, lag: typeof tl === 'function' ? tl(k) : tl });
   }
   // only `*` held on the idle screen: held in the dialler it types "P" (refs/hle/idle-dial-edit)
   if (k === 'star' && how === 'long' && phone.top instanceof Dialler && phone.top.digits === '*') {

@@ -20,6 +20,7 @@ import { ContactForm, NameField } from '../contacts/form';
 import { entry } from '../entry';
 import { msgSettings } from './store';
 import { sound } from '../../sound';
+import { NumberCursor, cursorX, invertColumn } from '../../mmi/screens/numentry';
 
 /**
  * The voice server (Messages > Settings > Voicemail number; refs/hle/msg-voiceserver,
@@ -86,32 +87,48 @@ class VsNumber implements FormField {
     if (on) g.fill(10, y, rowW - 3 - 10 + 1, 2 * LINE - 3, T.entry);
     const lines: string[] = [];
     for (let i = 0; i <= this.number.length; i += PER_LINE) lines.push(this.number.slice(i, i + PER_LINE));
-    const first = Math.max(0, lines.length - 2);
+    // the cursor's line: the last at the end, else the one it is in (msg-voiceserver-cursor); the
+    // two lines shown keep it in view (NOT ESTABLISHED: a number of three lines, moved back)
+    const at = this.cur.at(this.number);
+    const cl = at === this.number.length ? lines.length - 1 : Math.floor(at / PER_LINE);
+    const first = Math.min(Math.max(0, lines.length - 2), cl);
     for (let k = 0; k < 2 && first + k < lines.length; k++) {
-      const w = text(g, Font.F16B, lines[first + k], 13, y + 16 * k, on ? TEXT.color : C.text);
-      if (on && first + k === lines.length - 1 && this.form.ed.cursorOn) g.vline(13 + w, y + 16 * k, 16, TEXT.cursor);
+      text(g, Font.F16B, lines[first + k], 13, y + 16 * k, on ? TEXT.color : C.text);
+      if (on && first + k === cl && this.form.ed.cursorOn)
+        invertColumn(g, cursorX(Font.F16B, lines[cl], at - cl * PER_LINE, 13), y + 16 * k, 16, T.entry, TEXT.cursor);
     }
   }
 
+  /** the cursor (mmi/screens/numentry.ts: refs/hle/msg-voiceserver-cursor) */
+  cur = new NumberCursor();
+
+  blur() {
+    this.cur.reset();
+  }
+
   key(k: Key, how: 'down' | 'up' | 'long'): boolean {
-    if (how !== 'down') return k.length === 1 || k === 'star' || k === 'hash';
+    if (how !== 'down') return k.length === 1 || k === 'star' || k === 'hash' || k === 'left' || k === 'right';
     const ch = k === 'star' ? '*' : k === 'hash' ? '#' : k.length === 1 ? k : '';
     if (ch) {
       // a digit past the 40th is not taken and does not restart the blink (as Code's in
       // broadcast.ts: msg-bcast-edit/01-code-long)
       if (this.number.length < NUMBER_MAX) {
-        this.number += ch;
+        this.number = this.cur.insert(this.number, ch);
         this.changed();
       }
       return true;
     }
-    if (k === 'rsk' && this.number) {
-      this.number = this.number.slice(0, -1);
+    if (this.cur.move(this.number, k)) {
       this.changed();
-      repeat(k, () => {
-        this.number = this.number.slice(0, -1);
+      return true;
+    }
+    if (k === 'rsk' && this.number) {
+      const del = () => {
+        this.number = this.cur.del(this.number);
         this.changed();
-      });
+      };
+      del();
+      repeat(k, del);
       return true;
     }
     return false;

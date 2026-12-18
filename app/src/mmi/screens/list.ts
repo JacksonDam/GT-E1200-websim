@@ -64,8 +64,9 @@ export class ListScreen implements Screen {
   backLag = 5.8;
   /** the first frame 10.8 ms after the key, a move 7.6 ms (menu-list-scroll frames) */
   lag = { enter: 10.8, update: 7.6 } as { enter: number; update: number; resume?: number };
-  /** a move's key tone comes 7.6 ms later than the idle screen's (refs: up and down in Settings) */
-  toneLag = 7.6;
+  /** a move asks for its key tone 9 ms after the key, once the list is drawn; other keys at once
+   *  (E1200_TRACE_POST: MEL's request; refs/hle/sound-keys) */
+  toneLag = (k: Key) => (k === 'up' || k === 'down' ? 8 : 0);
   sel = 0;
   topRow = 0;
   rows: Row[];

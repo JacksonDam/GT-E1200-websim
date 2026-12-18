@@ -22,6 +22,7 @@ import { channelsValue, languagesValue, openChannels, openLanguages } from './br
 import { NumberRows } from './numrows';
 import { SosSending, sosChanged } from './sos';
 import { Blink } from './common';
+import { NumberCursor, cursorX, invertColumn, numberView } from '../../mmi/screens/numentry';
 
 /**
  * Messages > Settings (refs/hle/msg-set-*): Text messages (Sending options, Block number),
@@ -132,6 +133,7 @@ class NumberField implements FormField {
 
   blur() {
     this.blink.stop();
+    this.cur.reset();
   }
 
   get rsk(): string | undefined {
@@ -146,21 +148,35 @@ class NumberField implements FormField {
       return;
     }
     g.fill(10, y + 1, rowW - 3 - 10 + 1, 16, T.entry);
-    const w = text(g, Font.F16B, this.value, 13, y + 1, T.entryText);
-    if (this.blink.on) g.vline(13 + w, y + 1, 16, T.cursor);
+    // a long number as the contact form's (msg-set-sc-cursor: the centre's digits and more)
+    const at = this.cur.at(this.value);
+    const v = numberView(Font.F16B, this.value, at, 13, 111, rowW - 3 - 13 + 1);
+    const c = [g.cx0, g.cy0, g.cx1, g.cy1];
+    g.clip(13, y + 1, rowW - 3 - 13 + 1, 16);
+    text(g, Font.F16B, v.text, v.tx, y + 1, T.entryText);
+    [g.cx0, g.cy0, g.cx1, g.cy1] = c;
+    if (this.blink.on) invertColumn(g, cursorX(Font.F16B, this.value, at, v.x), y + 1, 16, T.entry, T.cursor);
   }
 
+  /** the cursor (mmi/screens/numentry.ts: refs/hle/msg-set-sc-cursor) */
+  cur = new NumberCursor();
+
   key(k: Key, how: 'down' | 'up' | 'long') {
-    if (how !== 'down') return k.length === 1 || k === 'star' || k === 'hash';
+    if (how !== 'down') return k.length === 1 || k === 'star' || k === 'hash' || k === 'left' || k === 'right';
     const ch = k === 'star' ? '*' : k === 'hash' ? '#' : k.length === 1 ? k : '';
     if (ch) {
-      if (this.value.length < this.max) this.value += ch;
+      this.value = this.cur.insert(this.value, ch, this.max);
+      this.focus();
+      phone.invalidate();
+      return true;
+    }
+    if (this.cur.move(this.value, k)) {
       this.focus();
       phone.invalidate();
       return true;
     }
     if (k === 'rsk' && this.value) {
-      this.value = this.value.slice(0, -1);
+      this.value = this.cur.del(this.value);
       this.focus();
       phone.invalidate();
       return true;
@@ -289,8 +305,8 @@ class BlockEditor extends ListScreen {
       text(g, Font.F16, String(i + 1), (25 - width(Font.F16, String(i + 1))) >> 1, y + 1, on ? T.hiText : T.text);
       if (on) {
         g.fill(26, y + 1, rowW - 3 - 26 + 1, 16, T.entry);
-        const w = text(g, Font.F16B, this.nums[i], 29, y + 1, T.entryText);
-        if (this.blink.on) g.vline(29 + w, y + 1, 16, T.cursor);
+        text(g, Font.F16B, this.nums[i], 29, y + 1, T.entryText);
+        if (this.blink.on) invertColumn(g, cursorX(Font.F16B, this.nums[i], this.cur.at(this.nums[i]), 29), y + 1, 16, T.entry, T.cursor);
       } else text(g, Font.F16B, this.nums[i], 29, y + 1, T.text);
     }
     void n;
@@ -324,8 +340,13 @@ class BlockEditor extends ListScreen {
     this.blink.stop();
   }
 
+  /** the cursor in the row's number (mmi/screens/numentry.ts: refs/hle/msg-set-block-cursor), at
+   *  its end again on another row */
+  cur = new NumberCursor();
+
   moveTo(i: number) {
     super.moveTo(i);
+    this.cur.reset();
     this.blink.restart(() => this);
   }
 
@@ -333,13 +354,18 @@ class BlockEditor extends ListScreen {
     if (how !== 'down') return;
     const ch = k === 'star' ? '*' : k === 'hash' ? '#' : k.length === 1 ? k : '';
     if (ch) {
-      if (this.nums[this.sel].length < 20) this.nums[this.sel] += ch;
+      this.nums[this.sel] = this.cur.insert(this.nums[this.sel], ch, 20);
+      this.blink.restart(() => this);
+      phone.invalidate();
+      return;
+    }
+    if (this.cur.move(this.nums[this.sel], k)) {
       this.blink.restart(() => this);
       phone.invalidate();
       return;
     }
     if (k === 'rsk' && this.nums[this.sel]) {
-      this.nums[this.sel] = this.nums[this.sel].slice(0, -1);
+      this.nums[this.sel] = this.cur.del(this.nums[this.sel]);
       this.blink.restart(() => this);
       phone.invalidate();
       return;
