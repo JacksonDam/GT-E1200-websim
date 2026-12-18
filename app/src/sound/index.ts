@@ -85,12 +85,6 @@ const STOP_FRAMES = 3;
 function muted(f: Frame): Frame {
   return { notes: [], ups: f.ups.map((u) => ({ ...u, gain: [0, 0, 0, 0] })), pcm0: null, pcm1: null };
 }
-/** ticks from a looping sound's last frame to the next pass's empty frame: the ringtone 10
- *  (refs/hle/sound-calls; 10-13 in other runs), the alarm 12 (refs/hle/sound-alarm, four restarts;
- *  10-12 in other runs), the game's title music 12 (tools/fw/sounds.py capture-game): the MCU's
- *  own scheduling, not modelled further */
-const LOOP_GAP_TICKS: Record<string, number> = { alarm: 12, game4: 12 };
-const LOOP_GAP_DEFAULT = 10;
 const SILENT: Frame = { notes: [], ups: [], pcm0: null, pcm1: null };
 
 interface Player {
@@ -99,7 +93,7 @@ interface Player {
   loop: boolean;
   start: number;      // ns: the mode switch's empty frame is waiting from then
   i: number;          // next frame; -1: the empty frame
-  gap: number;        // ticks left before a loop's next pass
+  again: number;      // ns: a looping sound's next pass waits for its mode switch until then
   stopping: number;   // silent frames left to hand over
   done: boolean;
 }
@@ -126,15 +120,16 @@ dsp.mcu = (atNs: number): Waiting => {
   if (p.i < p.frames.length) {
     const f = p.frames[p.i++];
     if (p.i === p.frames.length) {
-      if (p.loop) p.gap = LOOP_GAP_TICKS[p.id] ?? LOOP_GAP_DEFAULT;
-      else {
-        p.done = true;
-        closePath(p, atNs);
-      }
+      const closed = closePath(atNs);
+      // the next pass opens the path again: its mode switch on the next block end, taken at the
+      // DSP's next tick (22 restarts: the alarm, the timer, the ringtones; 10 to 12 ticks after
+      // the last frame)
+      if (p.loop) p.again = frameNs(blockAt(closed + 1));
+      else p.done = true;
     }
     return f;
   }
-  if (p.loop && --p.gap <= 0) {
+  if (p.loop && atNs >= p.again) {
     p.i = 0;
     return 'empty';
   }
@@ -142,20 +137,35 @@ dsp.mcu = (atNs: number): Waiting => {
 };
 
 /**
- * A sound that ends on its own: its player stops, MEL asks for the audio path to be closed and
- * HAU has closed it 40.2 to 48.6 ms after the stream's last frame (E1200_TRACE_POST: MEL's
- * 0x3610, HAU's 0x3519; E1200_DSP_DUMP: the frames; the game's hammer). The FM voices the last
- * frame left on are not heard from then. e1200-hle does not model the path: its DSP stand-in goes
- * on sounding them at their last gains for ever (a quiet hum after the game's sounds, Calm tone,
- * Chiming tone, Message tones 2 and 3), and its recordings keep that hum (refs/hle/game-sound-*,
- * sound-melodies calm-tone): there, and only there, the web's samples are silent where its are
- * not (Dsp.closePath keeps everything else as it was).
+ * The audio path closes after every pass of a sound, as the firmware's MEL asks once the stream
+ * runs out (a looping sound's next pass opens it again): GAUDIO passes the request on at the
+ * first block-end frame from 2.1 ms before the DSP took the pass's last frame, HAU takes its next
+ * step on the next block end and has closed the path on the one after that (e1200-hle's
+ * "sound: path closed" under E1200_TRACE_POST against E1200_DSP_DUMP's frames: 152 closes,
+ * melodies, alerts, the alarm's and the timer's passes, the game's sounds). The FM voices the
+ * last frame left on are not heard from then (Dsp.closePath; e1200-hle's SoundDsp::path_closed),
+ * a sound started in the meantime included until its next frame updates them (the game's quick
+ * sounds: refs/hle/game-sound-play move).
  */
-const PATH_CLOSE_NS = 7 * FRAME_NS;
-function closePath(p: Player, lastNs: number) {
-  at((lastNs + PATH_CLOSE_NS) / 1e6, () => {
-    if (player === p || player === null) dsp.closePath();
+/** the frame the path closes on, after a pass whose last frame the DSP took at lastNs */
+function closePath(lastNs: number): number {
+  const b0 = blockAt(frameAfter(lastNs - 2_100_000));
+  const closed = blockAt(blockAt(b0 + 1) + 1);
+  closing = { from: frameNs(b0), closed };
+  at((closed * 120) / 26 + 0.09, () => {
+    dsp.closePath();
+    if (closing?.closed === closed) closing = null;
   });
+  return closed;
+}
+/** the path being closed: from the block end GAUDIO passed the request on at, to its frame */
+let closing: { from: number; closed: number } | null = null;
+/** A sound asked to start while the path closes waits for it and opens it again: its mode switch
+ *  on the next block end, as a looping sound's next pass (refs/hle/game-sound-play move: a gem's
+ *  sound 36 ms later than its key would have it). */
+function afterClose(startNs: number): number {
+  if (!closing || startNs < closing.from || startNs >= frameNs(closing.closed)) return startNs;
+  return frameNs(blockAt(closing.closed + 1));
 }
 
 /** the mute frame first if the stream has a next frame, then the empty ones */
@@ -479,9 +489,9 @@ export const sound = {
     }
     const t = opts.at ?? time();
     if (pendingKey && opts.at === undefined && opts.start === undefined) pendingKey = null;
-    const start = opts.start !== undefined ? Math.max(nowNs(), Math.round(opts.start * 1e6))
-      : Math.max(nowNs(), audioStart(t, opts.lag, opts.fast));
-    const p: Player = { id, frames: fr, loop: !!opts.loop, start, i: -1, gap: 0, stopping: 0, done: false };
+    const start = afterClose(opts.start !== undefined ? Math.max(nowNs(), Math.round(opts.start * 1e6))
+      : Math.max(nowNs(), audioStart(t, opts.lag, opts.fast)));
+    const p: Player = { id, frames: fr, loop: !!opts.loop, start, i: -1, again: 0, stopping: 0, done: false };
     const mine = epoch;
     const begin = () => {
       if (mine !== epoch) return;   // cancelPending() since it was asked for

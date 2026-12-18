@@ -15,7 +15,7 @@ import type { Frame } from './streams';
  *   image), adds the tone generator's three sines and the network's in-band tone, and hands 128
  *   samples to the sink.
  * - A voice the MCU stops updating fades out over the next frame; a voice still on when the MCU
- *   stops handing over frames keeps sounding at its last gains (e1200-hle's behaviour, kept).
+ *   stops handing over frames keeps its last gains until the audio path closes (closePath).
  *
  * Times are integer nanoseconds of the phone's time (ms since power-on x 1e6), as e1200-hle's.
  */
@@ -138,11 +138,10 @@ export class Dsp {
     if (start) this.kick(nowNs);
   }
 
-  /** The audio path closed (the web's own, not e1200-hle's: sound/index.ts closePath): the FM
-   *  voices still on are no longer heard. They go on otherwise as e1200-hle's do (rendered,
-   *  keeping the frame clock running, ended by the next stream's first frame), so every later
-   *  sound comes out exactly as e1200-hle's; a frame that updates one makes it heard again. The
-   *  tone generator is the L1's and keeps its tones. */
+  /** The audio path closed (sound/index.ts closePath; e1200-hle's SoundDsp::path_closed): the FM
+   *  voices still on are no longer heard. They go on otherwise (rendered, keeping the frame clock
+   *  running, ended by the next stream's first frame), and a frame that updates one makes it
+   *  heard again. The tone generator is the L1's and keeps its tones. */
   closePath() {
     for (const v of this.voices) if (v.on) v.muted = true;
   }
